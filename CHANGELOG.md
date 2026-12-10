@@ -2,6 +2,17 @@
 
 All notable changes to `cortico-world-self-evolution` are documented in this file.
 
+## [2.6.3] - 2026-12-11
+
+### Added
+- **Non-blocking post-write syntax gate (`src/runtime/verify.mjs`, `src/runtime/files.mjs`)**: Runs an automated lightweight syntax check after `workspace_write` and `workspace_edit` persist changes (skipped on `unchanged: true` or files `> 2 MiB`), covering `.json` (in-process), `.ts`/`.mts`/`.cts` (Node 24 `stripTypeScriptTypes`), `.js`/`.mjs`/`.cjs` (`node --check` with ESM `--input-type=module` fallback), `.py` (`python3 ast.parse`), `.sh` (`bash -n`), `.xml` (`xml.etree.ElementTree`), `.toml` (`tomllib`, skipping silently on Python `<= 3.10`), and `.yaml`/`.yml` (multi-document `yaml.safe_load_all`, skipping silently when `PyYAML` is absent). Missing interpreters (`ENOENT`/`EINVAL`), timeouts (`3000ms`), and aborts skip silently without blocking writes; valid files omit any extra JSON keys, while syntax errors attach a compact single-line `syntax` field (e.g. `L14:5 ...`).
+- **Windows `gb18030` output decoding fallback (`src/runtime/output.mjs`, `src/runtime/process.mjs`)**: Automatically detects high UTF-8 replacement-character rates (`U+FFFD > 2%`) on command output buffers and falls back to `gb18030` when replacement characters drop by `> 50%`, adding `encoding: 'gb18030'` only when triggered while leaving normal UTF-8 receipts unchanged.
+
+### Changed
+- **15% output slack for `workspace_run` (`src/runtime/output.mjs`, `src/runtime/process.mjs`)**: Adds opt-in `slackBytes` support to `createCapture` (default `0`) and injects 15% slack (`2400 B` on `4 KB + 12 KB`) on default `workspace_run` captures so outputs up to `18,400 B` return completely without truncation.
+- **`~2 KiB` redacted tail preview in `workspace.job` completion events (`src/config.mjs`, `src/runtime/command-jobs.mjs`, `src/world.mjs`)**: Persists `outputTail` (up to `LIMITS.completionTailBytes = 2048`) for background `workspace_run` jobs and attaches a `redactSecrets`-sanitized `Output tail:` block on line 2 of `workspace.job` completion notices (preserving the existing first-line format, `cancelled` notices, and `workspace.subagent` prompt-free notices).
+- **Prompt & docs sync (`src/world.mjs`, `skills/workspace/SKILL.md`, `README.md`, `describe.json`)**: Updated tool guidance, manual notes, and `describe.json` (`prepack` zero drift).
+
 ## [2.6.2] - 2026-12-09
 
 ### Security

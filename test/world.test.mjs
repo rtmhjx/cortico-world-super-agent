@@ -541,3 +541,55 @@ test('background workspace_run wakes neutrally on silence, resets on resumed out
   assert.equal(quietHost.events[0].senderKey, `workspace.job:${quietJob.id}`);
   assert.equal(quietHost.events[0].meta.state, 'completed');
 });
+
+test('workspace.job completion event carries ~2KB redacted tail preview while preserving first line and cancelled notices', async t => {
+  const ctx = await makeCtx(t, { mode: 'danger-full-access', allowExecute: true, idleAlertMs: 0 });
+  const envSecret = 'superSecretEnvValue98765';
+  await writeFile(join(ctx.botDir, '.env'), `MY_TOKEN=${envSecret}\n`, 'utf8');
+
+  const instance = world.create(ctx);
+  const host = makeHost();
+  await instance.start(host);
+  ctx.after(() => instance.stop());
+
+  const runTool = instance.tools().find(s => s.name === 'workspace_run').handler;
+  const jobTool = instance.tools().find(s => s.name === 'workspace_job').handler;
+
+  // 1) Failed background job preserves first line and appends redacted ~2KB Output tail
+  const fakeSk = 'sk-CompletionTailLeak123456789';
+  const script = `process.stdout.write('A'.repeat(4000) + '\\n'); process.stderr.write('ERR_TAIL secret=${fakeSk} token=${envSecret} END_TRACE\\n'); process.exit(3);`;
+  const failed = JSON.parse(await runTool({ command: process.execPath, args: ['-e', script], waitMs: 0 }));
+  await t.waitFor(() => assert.equal(host.events.length, 1), { timeout: 10000 });
+
+  const failEvent = host.events[0];
+  assert.equal(failEvent.type, 'workspace.job');
+  assert.equal(failEvent.meta.state, 'failed');
+  assert.equal(failEvent.meta.code, 3);
+  const lines = failEvent.text.split('\n');
+  assert.match(lines[0], new RegExp(`^Workspace job ${failed.id} failed \\(code 3\\): .* Read its result with workspace_job\\.$`));
+  assert.equal(lines[1], 'Output tail:');
+  assert.match(failEvent.text, /ERR_TAIL/);
+  assert.match(failEvent.text, /END_TRACE/);
+  assert.equal(failEvent.text.includes(fakeSk), false);
+  assert.equal(failEvent.text.includes(envSecret), false);
+  const tailPart = lines.slice(2).join('\n');
+  assert.ok(Buffer.byteLength(tailPart, 'utf8') <= 2048);
+
+  // 2) Cancelled background job still delivers workspace.job cancelled completion event
+  const slow = JSON.parse(await runTool({
+    command: process.execPath,
+    args: ['-e', 'console.log("before-cancel-line"); setInterval(() => {}, 1000)'],
+    waitMs: 0,
+  }));
+  await t.waitFor(async () => {
+    const view = JSON.parse(await jobTool({ action: 'read', id: slow.id }));
+    assert.match(view.outputTail, /before-cancel-line/);
+  }, { timeout: 10000 });
+  await jobTool({ action: 'cancel', id: slow.id });
+  await t.waitFor(() => assert.equal(host.events.length, 2), { timeout: 10000 });
+  const cancelEvent = host.events[1];
+  assert.equal(cancelEvent.meta.jobId, slow.id);
+  assert.equal(cancelEvent.meta.state, 'cancelled');
+  assert.match(cancelEvent.text, new RegExp(`^Workspace job ${slow.id} cancelled:`));
+  assert.match(cancelEvent.text, /before-cancel-line/);
+});

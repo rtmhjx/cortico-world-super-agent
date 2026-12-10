@@ -135,6 +135,17 @@ describe('MCP stdio server (zero-dependency JSON-RPC 2.0)', () => {
       const writeData = JSON.parse(writeRes.result.content[0].text);
       assert.equal(writeData.created, true);
       assert.ok(writeData.version);
+      assert.equal(Object.hasOwn(writeData, 'syntax'), false);
+
+      // Write invalid TypeScript via MCP -> non-blocking persistence + syntax field passed through
+      const badTsRes = await client.request('tools/call', {
+        name: 'workspace_write',
+        arguments: { path: 'src/broken.ts', text: 'export const n: number = ;\n' },
+      });
+      assert.equal(badTsRes.result.isError, false);
+      const badTsData = JSON.parse(badTsRes.result.content[0].text);
+      assert.equal(badTsData.created, true);
+      assert.match(badTsData.syntax, /^L1:\d+\s+/);
 
       // Read back file
       const readRes = await client.request('tools/call', {

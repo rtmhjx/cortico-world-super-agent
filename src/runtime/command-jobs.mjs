@@ -8,6 +8,17 @@ import { jobPreview, redactSecrets } from './redact.mjs';
 
 const entryKind = entry => (entry?.subagent ? 'subagent' : 'job');
 const defaultPinned = entry => Boolean(entry.subagent?.worktree && !entry.subagent.cleaned);
+const trimEdgeNewlines = text => String(text ?? '').replace(/^(?:\r?\n)+|(?:\r?\n)+$/g, '');
+
+function sliceTailUtf8(text, maxBytes = LIMITS.completionTailBytes) {
+  const trimmed = trimEdgeNewlines(text);
+  if (!trimmed || maxBytes <= 0) return '';
+  const buf = Buffer.from(trimmed, 'utf8');
+  if (buf.length <= maxBytes) return trimmed;
+  let start = buf.length - maxBytes;
+  while (start < buf.length && (buf[start] & 0xc0) === 0x80) start++;
+  return trimEdgeNewlines(buf.subarray(start).toString('utf8'));
+}
 
 async function waitForResult(work, ms, signal) {
   const stop = new AbortController();
@@ -57,6 +68,20 @@ export class CommandJobs {
     };
   }
 
+  noticeView(entry) {
+    const base = this.view(entry);
+    if (entry.subagent) return base;
+    const rawTail = trimEdgeNewlines(entry.outputTail)
+      ? entry.outputTail
+      : trimEdgeNewlines(entry.result?.output)
+        ? entry.result.output
+        : (typeof entry.result?.error === 'string' ? entry.result.error : '');
+    const tailPreview = rawTail
+      ? sliceTailUtf8(redactSecrets(rawTail, this.secretValues), LIMITS.completionTailBytes)
+      : '';
+    return tailPreview ? { ...base, tailPreview } : base;
+  }
+
   readReceipt(entry) {
     const receipt = this.view(entry, true);
     if (entry.state === 'running') {
@@ -102,7 +127,7 @@ export class CommandJobs {
         const attempts = current.noticeAttempts + 1;
         const next = { ...current, noticeAttempts: attempts };
         this.store.save(next);
-        const accepted = await this.notify(this.view(next), { retry: attempts > 1 });
+        const accepted = await this.notify(this.noticeView(next), { retry: attempts > 1 });
         if (accepted === false) throw new Error('WORKSPACE_JOB_NOTICE_NOT_ACCEPTED');
         // Retention can evict a receipt while the host is accepting its event.
         const latest = this.store.records.get(entry.id);
@@ -184,6 +209,9 @@ export class CommandJobs {
         storedResult.diagnostic = redactSecrets(storedResult.diagnostic, this.secretValues);
       }
     }
+    const jobTail = !current.subagent && capture.bytes > 0
+      ? redactSecrets(capture.tailText(LIMITS.completionTailBytes), this.secretValues)
+      : '';
     const next = {
       ...current,
       result: storedResult,
@@ -194,7 +222,9 @@ export class CommandJobs {
       ...(typeof storedResult?.diagnostic === 'string' && { diagnostic: storedResult.diagnostic }),
       endedAt: Date.now(),
       outputBytes: capture.bytes,
-      ...(current.subagent && { outputTail: redactSecrets(capture.tailText(), this.secretValues) }),
+      ...(current.subagent
+        ? { outputTail: redactSecrets(capture.tailText(), this.secretValues) }
+        : (jobTail ? { outputTail: jobTail } : {})),
       ...((this.notify || this.closing) && { noticeAttempts: 0 }),
     };
     this.store.save(next);

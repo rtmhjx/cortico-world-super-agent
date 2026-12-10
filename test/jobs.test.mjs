@@ -699,3 +699,39 @@ test('CommandJobs stall watchdog alerts once per silence, resets on non-empty ou
   await disabledJobs.close();
   assert.equal(disabledStalls.length, 0);
 });
+
+test('CommandJobs attaches bounded <=2KB redacted tailPreview only to job notices without polluting view/list', async t => {
+  const { root: dir, after } = tempArea(t);
+  const secret = 'sk-secretJobTail9988776655';
+  const notified = [];
+  const jobs = new CommandJobs({
+    directory: dir,
+    secretValues: ['env-secret-value-42'],
+    notify: payload => { notified.push(payload); return true; },
+  });
+  after(() => jobs.close());
+
+  const big = 'HEAD-' + 'x'.repeat(5000) + ` ${secret} env-secret-value-42 END-TAIL`;
+  const started = await jobs.run({ command: 'node', preview: 'tail-test' }, 0, undefined, async (_sig, onChunk) => {
+    onChunk(Buffer.from(big));
+    return { code: 2, output: big, truncated: false };
+  });
+  await until(t, () => notified.length === 1);
+
+  const notice = notified[0];
+  assert.equal(notice.id, started.id);
+  assert.equal(notice.state, 'failed');
+  assert.ok(typeof notice.tailPreview === 'string' && notice.tailPreview.length > 0);
+  assert.ok(Buffer.byteLength(notice.tailPreview, 'utf8') <= 2048);
+  assert.ok(notice.tailPreview.endsWith('END-TAIL'));
+  assert.equal(notice.tailPreview.includes(secret), false);
+  assert.equal(notice.tailPreview.includes('env-secret-value-42'), false);
+  assert.equal(notice.outputTail, undefined);
+  assert.equal(notice.result, undefined);
+
+  // list() view omits tailPreview and outputTail
+  const listed = jobs.operate({ action: 'list' }).jobs;
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0].tailPreview, undefined);
+  assert.equal(listed[0].outputTail, undefined);
+});

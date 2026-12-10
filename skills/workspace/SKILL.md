@@ -8,7 +8,7 @@ description: workspace_* 工具操作手册。第一次读改文件或跑命令�
 ## 五条铁律
 1. 改文件前先 `workspace_read` 拿 `version`。局部改用 `workspace_edit`，整文件重写用 `workspace_write` 并带上 `version`。不要用 echo / sed / 重定向改代码。
 2. `oldString` 必须从 read 结果里**逐字复制**（缩进、Tab、标点都要一致），并带足上下文，保证在文件中只出现一次。
-3. 预计超过 1 分钟的命令传 `waitMs: 0`。拿到 job id 就**结束本轮**，等 `workspace.job` 事件唤醒，不要轮询。
+3. 预计超过 1 分钟的命令传 `waitMs: 0`。拿到 job id 就**结束本轮**，等 `workspace.job` 事件唤醒（完成事件已附带状态与约 2 KB 尾部输出），不要轮询。
 4. 每次 `workspace_run` 都是新进程：`cd`、环境变量、shell 变量不会带到下一次。目录用 `cwd` 参数指定，或在同一个 script 里先 cd。
 5. 说「完成」之前必须有证据：回读改动、`code` 为 0，或测试输出。
 
@@ -56,12 +56,14 @@ description: workspace_* 工具操作手册。第一次读改文件或跑命令�
 | `WORKSPACE_SUBAGENT_LIMIT` | 已达子代理并发上限；等在途任务结束或 `cancel` 后再派发 |
 | `WORKSPACE_SANDBOX_UNAVAILABLE` / `RUN_RESTRICTED` | 无可用 Tier A/B 沙箱引擎或 Tier C 禁止 shell/非 Node 命令；由用户排查 `cortico-wse sandbox probe` 或启用配置 |
 | `WORKSPACE_LANE_HASH_MISMATCH` / `UNSAFE_PATCH` | 补丁 bundle 哈希不匹配（防 TOCTOU）或触碰 `.git`/越界/symlink/可执行位，禁止合入 |
+| 回执含 `syntax` 字段 | 文件已成功落盘，但写后轻量语法检查发现错误；按 `L行:列` 提示用 `workspace_edit` 局部修正即可 |
 | job `state: timed-out` | 加大 `timeoutMs`，并用 `waitMs: 0` 重跑 |
 | job `state: interrupted` / `unknown-after-restart` | World 重启过。先查产物和日志确认是否生效，再决定要不要重跑 |
 | 输出里有 `[… N bytes omitted …]` | 输出只保留了开头和结尾。需要完整日志就重定向到文件，再用 read 分页看 |
 
 ## 平台差异
 - Linux：`script` 用 bash。Windows：`script` 用 PowerShell（优先 pwsh 7），勿写 `cmd1 && cmd2`，改用 `cmd1; if ($?) { cmd2 }`；JSON 路径写 `C:\\dir\\file` 或 `C:/dir/file`。
+- Windows 输出解码：若命令行输出 GBK/GB18030 中文导致 UTF-8 乱码超阈值，会自动回退 `gb18030` 解码并在回执标注 `encoding: "gb18030"`。
 - 文件是 CRLF 时，oldString 按 LF 写也能匹配。
 - stdin 已关闭：交互式命令会失败或卡到超时，要加 `-y` / `--yes` / `--non-interactive`。
 - 不确定位置的文件一律用绝对路径。

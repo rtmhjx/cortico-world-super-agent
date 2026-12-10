@@ -48,8 +48,8 @@ const TOOL_SUMMARIES = {
 
 const ENV_TOOL_LINES = {
   workspace_read: '- `workspace_read`：读本机文件或目录；改已有文件前先读以拿 `version`。',
-  workspace_write: '- `workspace_write`：新建文件，或持已读 `version` 整份原子替换（勿用 Shell 重定向写代码）。',
-  workspace_edit: '- `workspace_edit`：持已读 `version` 做单处或多处原子精确替换（勿用 `sed`）。',
+  workspace_write: '- `workspace_write`：新建文件，或持已读 `version` 整份原子替换（勿用 Shell 重定向写代码；写入代码/配置后自动附带轻量 `syntax` 检查，报错按行号局部修正即可）。',
+  workspace_edit: '- `workspace_edit`：持已读 `version` 做单处或多处原子精确替换（勿用 `sed`；编辑代码/配置后自动附带轻量 `syntax` 检查，报错按行号局部修正即可）。',
   workspace_job: '- `workspace_job`：收到 `workspace.job` 或查进度时列出、读输出、取消后台作业，或对 `laneId` 执行 `status`/`cancel`/`discard`。',
   workspace_subagent: '- `workspace_subagent`：先 `detect`，再 `spawn` 派编码任务或加 `sandbox: true` 跑隔离沙箱支线（仅返回 `bundleHash` 与人工 `cortico-wse lane apply` 指引，绝不自动合入宿主），拿 ID 即结束本轮等 `workspace.subagent` 唤醒；醒后 `read` 验收，不再需要时 `cleanup`，勿轮询。',
 };
@@ -72,11 +72,17 @@ async function deliverCompletion(host, job, { retry = false } = {}, toolEnabled,
   const codeSuffix = Number.isInteger(job.code) ? ` (code ${job.code})` : '';
   const previewSuffix = job.preview ? `: ${job.preview}` : '';
   const hint = toolEnabled() ? (job.subagent ? ' Read its handoff with workspace_subagent.' : ' Read its result with workspace_job.') : '';
+  const headLine = (job.subagent
+    ? `Coding agent ${job.subagent.agent} (${job.id}) ${job.state}${codeSuffix}.`
+    : `Workspace job ${job.id} ${job.state}${codeSuffix}${previewSuffix}.`) + hint;
+  const tail = !job.subagent && typeof job.tailPreview === 'string'
+    ? job.tailPreview.replace(/^(?:\r?\n)+|(?:\r?\n)+$/g, '')
+    : '';
+  const body = tail ? `${headLine}\nOutput tail:\n${tail}` : headLine;
   const event = await host.pushEvent({
     source: ID, type, senderKey, origin: 'external',
     ts: new Date(job.endedAt ?? Date.now()).toISOString(),
-    text: redactSecrets((job.subagent ? `Coding agent ${job.subagent.agent} (${job.id}) ${job.state}${codeSuffix}.` :
-      `Workspace job ${job.id} ${job.state}${codeSuffix}${previewSuffix}.`) + hint, secretValues),
+    text: redactSecrets(body, secretValues),
     meta: { jobId: job.id, state: job.state, ...(job.subagent && { subagentId: job.id, agent: job.subagent.agent }),
       ...(job.subagent?.sandbox && {
         laneId: job.subagent.laneId ?? job.id,

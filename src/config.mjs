@@ -24,6 +24,7 @@ export const LIMITS = Object.freeze({
   outputHeadBytes: 4000,
   outputTailBytes: 12000,
   subagentTailBytes: 4000,
+  completionTailBytes: 2048,
   previewMaxChars: 120,
   errorMaxChars: 1000,
   probeTimeoutMs: 15_000,

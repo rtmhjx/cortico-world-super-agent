@@ -6,6 +6,7 @@ import { LIMITS } from '../config.mjs';
 import { applyEdits, editList } from './edits.mjs';
 import { samePath } from './paths.mjs';
 import { renameWithRetry } from './rename.mjs';
+import { checkSyntax } from './verify.mjs';
 
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 const NONBLOCK = constants.O_NONBLOCK ?? 0;
@@ -242,7 +243,9 @@ export function fileTools(target, verifyPath, { unrestricted = false } = {}) {
       }
       if (before) await replace(targetPath, text, before, signal, verifyPath, unrestricted);
       else await createExclusive(targetPath, text, signal, verifyPath);
-      return { version: versionOf(await stat(targetPath, { bigint: true })), ...receipt };
+      const nextVersion = versionOf(await stat(targetPath, { bigint: true }));
+      const syntax = await checkSyntax(targetPath, text, signal);
+      return { version: nextVersion, ...receipt, ...(syntax ? { syntax } : {}) };
     });
   }
   return {

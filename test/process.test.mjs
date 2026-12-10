@@ -236,3 +236,96 @@ test('linux scope launcher suppresses oom_score_adj permission errors without po
   assert.equal(res.stdout, 'clean\n');
   assert.equal(res.stderr, '');
 });
+
+test('workspace_run grants 15% output slack (up to 18400B) without breaking createCapture defaults', async t => {
+  // 1) Default createCapture(3, 5) with no slack still truncates 9-byte output
+  const strict = createCapture(3, 5);
+  strict.push('123456789');
+  assert.equal(strict.result().truncated, true);
+  assert.equal(strict.result().output, '123\n[… 1 bytes omitted …]\n56789');
+
+  // 2) With slackBytes, skipped > 0 drops slack transition buffer and truncates normally
+  const withSkipped = createCapture(4, 4, { slackBytes: 4 });
+  withSkipped.push('abcd', 2);
+  withSkipped.push('efgh');
+  assert.equal(withSkipped.result().truncated, true);
+
+  // 3) workspace_run within 15% slack (17,500 B and exact 18,400 B) returns untruncated without encoding key
+  const { run } = await makeWorkspace(t, { isolateScope: false });
+  for (const len of [17_500, 18_400]) {
+    const res = await run({
+      command: process.execPath,
+      args: ['-e', `process.stdout.write('A'.repeat(${len}))`],
+    });
+    assert.equal(res.code, 0);
+    assert.equal(res.truncated, false);
+    assert.equal(res.output.length, len);
+    assert.equal(Object.hasOwn(res, 'encoding'), false);
+  }
+
+  // 4) Exceeding 18,400 B (e.g., 20,000 B) truncates back to 4KB + 12KB
+  const over = await run({
+    command: process.execPath,
+    args: ['-e', `process.stdout.write('S' + 'B'.repeat(19998) + 'E')`],
+  });
+  assert.equal(over.code, 0);
+  assert.equal(over.truncated, true);
+  assert.ok(over.output.startsWith('S'));
+  assert.ok(over.output.endsWith('E'));
+  assert.match(over.output, /\[… 4000 bytes omitted …\]/);
+});
+
+test('output decoding auto-falls back to gb18030 on high U+FFFD rate while leaving normal or <=2% corrupt UTF-8 untouched', async t => {
+  // GB18030 bytes for "中文命令行输出测试成功" (each CJK char is 2 bytes in GBK/GB18030)
+  const gbBytes = Buffer.from([
+    0xd6, 0xd0, // 中
+    0xce, 0xc4, // 文
+    0xc3, 0xfc, // 命
+    0xc1, 0xee, // 令
+    0xd0, 0xd0, // 行
+    0xca, 0xe4, // 输
+    0xb3, 0xf6, // 出
+    0xb2, 0xe2, // 测
+    0xca, 0xd4, // 试
+    0xb3, 0xc9, // 成
+    0xb9, 0xa6, // 功
+  ]);
+  const { run } = await makeWorkspace(t, { isolateScope: false });
+
+  // Untruncated GB18030 stream
+  const res = await run({
+    command: process.execPath,
+    args: ['-e', `process.stdout.write(Buffer.from(${JSON.stringify([...gbBytes])}))`],
+  });
+  assert.equal(res.code, 0);
+  assert.equal(res.truncated, false);
+  assert.equal(res.encoding, 'gb18030');
+  assert.equal(res.output, '中文命令行输出测试成功');
+
+  // Truncated (> 18,400 B) mixed ASCII head + GB18030 tail (>2% in tail)
+  const mixedRes = await run({
+    command: process.execPath,
+    args: ['-e', `process.stdout.write('HEAD:' + 'x'.repeat(18500)); const b = Buffer.from(${JSON.stringify([...gbBytes])}); for (let i = 0; i < 30; i++) process.stdout.write(b);`],
+  });
+  assert.equal(mixedRes.code, 0);
+  assert.equal(mixedRes.truncated, true);
+  assert.equal(mixedRes.encoding, 'gb18030');
+  assert.ok(mixedRes.output.startsWith('HEAD:'));
+  assert.ok(mixedRes.output.endsWith('中文命令行输出测试成功'));
+
+  // Minor corruption (<= 2% U+FFFD rate: 1 invalid byte in 100 ASCII bytes = 1% <= 2%) stays UTF-8
+  const minorCorrupt = Buffer.concat([Buffer.alloc(100, 0x41), Buffer.from([0xd6, 0xd0])]);
+  const minorCap = createCapture(4000, 12000);
+  minorCap.push(minorCorrupt);
+  const minorRes = minorCap.result();
+  assert.equal(Object.hasOwn(minorRes, 'encoding'), false);
+  assert.ok(minorRes.output.includes('\uFFFD'));
+
+  // Normal UTF-8 never adds encoding property
+  const utf8Res = await run({
+    command: process.execPath,
+    args: ['-e', `process.stdout.write('正常UTF-8输出')`],
+  });
+  assert.equal(utf8Res.output, '正常UTF-8输出');
+  assert.equal(Object.hasOwn(utf8Res, 'encoding'), false);
+});

@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { LIMITS } from '../config.mjs';
 import { normalizeSpawnEnv, windowsSystemPath } from './env.mjs';
 import { buildIsolatedCommand, classifyExitDiagnostic, findSystemdRun, systemdCommand } from './linux-scope.mjs';
 import { createCapture } from './output.mjs';
@@ -56,7 +57,7 @@ export function killTree(child, { unit, processEnv } = {}) {
 }
 
 function captureOutput(child, unit, onChunk, captureOptions) {
-  const capture = createCapture(captureOptions?.head, captureOptions?.tail);
+  const capture = createCapture(captureOptions?.head, captureOptions?.tail, captureOptions);
   let scopeStarted = false;
   child.stdio[3]?.once('data', () => {
     scopeStarted = true;
@@ -172,6 +173,16 @@ export async function spawnCommand(wrapped, {
 export async function executeCommand(argv, options = {}) {
   const { processEnv, isolateScope, timeoutMs, signal } = options;
   signal?.throwIfAborted();
+  const effectiveOptions = options.captureOptions === undefined
+    ? {
+        ...options,
+        captureOptions: {
+          head: LIMITS.outputHeadBytes,
+          tail: LIMITS.outputTailBytes,
+          slackBytes: Math.floor((LIMITS.outputHeadBytes + LIMITS.outputTailBytes) * 0.15),
+        },
+      }
+    : options;
   const env = processEnv ?? process.env;
   const wantScope = process.platform === 'linux' && (isolateScope ?? (env.TINA_WORKSPACE_ISOLATE_SCOPE === '1'));
   const unscoped = { argv };
@@ -179,7 +190,7 @@ export async function executeCommand(argv, options = {}) {
   const scoped = wantScope ? buildIsolatedCommand(argv, { env, isolateScope: true, ...systemdInfo }) : unscoped;
 
   const startedAt = performance.now();
-  let result = await spawnCommand(scoped, options);
+  let result = await spawnCommand(scoped, effectiveOptions);
   let scopeResult;
   let enforcement;
   let degradedDiagnostic;
@@ -197,18 +208,18 @@ export async function executeCommand(argv, options = {}) {
       else if (isolateScope !== true) {
         // Retry without the scope, but say so in the receipt: the command did
         // run without memory isolation.
-        result = await spawnCommand(unscoped, { ...options, timeoutMs: remaining });
+        result = await spawnCommand(unscoped, { ...effectiveOptions, timeoutMs: remaining });
         enforcement = 'none';
         degradedDiagnostic = 'systemd scope did not start; command ran without memory isolation.';
         scopeResult = undefined;
       }
     }
   }
-  const { code, signal: exitSignal, reason, output, truncated } = result;
+  const { code, signal: exitSignal, reason, output, truncated, encoding } = result;
   const { diagnostic, ...oom } = classifyExitDiagnostic({ code, signal: exitSignal, reason, scopeResult });
   const note = diagnostic ?? degradedDiagnostic;
   return {
     code, signal: exitSignal, reason, ...(enforcement ? { enforcement } : {}),
-    output, truncated, ...oom, ...(note ? { diagnostic: note } : {}),
+    output, truncated, ...(encoding && encoding !== 'utf-8' ? { encoding } : {}), ...oom, ...(note ? { diagnostic: note } : {}),
   };
 }

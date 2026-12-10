@@ -12,7 +12,7 @@
 
 ## English Overview
 
-**Super Agent?** (`cortico-world-self-evolution` v2.6.0) is a **zero-dependency** Node.js `24+` workspace, shell, and OS-sandbox execution substrate for **Cortico / Coopanion** (World API 6) and any **stdio MCP host** (such as **AstrBot `>= 4.30.0`**).
+**Super Agent?** (`cortico-world-self-evolution` v2.6.3) is a **zero-dependency** Node.js `24+` workspace, shell, and OS-sandbox execution substrate for **Cortico / Coopanion** (World API 6) and any **stdio MCP host** (such as **AstrBot `>= 4.30.0`**).
 
 The trailing question mark (`Super Agent?`) is intentional: instead of hype, it ships a strict defense-in-depth runtime that starts small and only widens privileges when an operator explicitly opts in:
 
@@ -174,12 +174,12 @@ The trailing question mark (`Super Agent?`) is intentional: instead of hype, it 
 | 名称 | 类型 | 开启条件 | 核心参数与行为摘要 |
 | --- | --- | --- | --- |
 | `workspace_read` | 工具 | `allowRead` + `permissions` 含 `read`（默认开启） | 分页读取 UTF-8 文件（`path`, `offset?`, `limit?` 默认 `65536` / `4..262144`, `version?`）返回 `text / version / nextOffset / complete`；或列出目录（子目录以 `/` 结尾；传 `version` 抛 `TypeError`） |
-| `workspace_write` | 工具 | `allowWrite` + `permissions` 含 `write`（默认开启） | 不传 `version` 时独占新建 UTF-8 文件并自动建父目录（已存在报 `WORKSPACE_EXISTS`）；传 `version` 时校验版本并原子覆盖 |
-| `workspace_edit` | 工具 | `allowWrite` + `permissions` 含 `write`（默认开启） | 按 `version` 执行 `edits[]`（`oldString`, `newString`）精确替换；支持 CRLF 自动回退、8 MiB 单文件上限、保留原文件权限位 |
-| `workspace_run` | 工具 | `allowExecute` + `danger-full-access`（或 `unconfinedExecute: true`）；MCP 需 `--execute` | 以宿主账户权限跑 `script`（Linux Bash / Windows PowerShell）或 `command` + `args`；采集头 4 KB + 尾 12 KB；超时（`defaultTimeoutMs` 默认 30 分钟）或 `waitMs: 0` 转后台作业（并发上限 8）；MCP 下 `waitMs` 自动钳制至 `--max-wait-ms` |
+| `workspace_write` | 工具 | `allowWrite` + `permissions` 含 `write`（默认开启） | 不传 `version` 时独占新建 UTF-8 文件并自动建父目录（已存在报 `WORKSPACE_EXISTS`）；传 `version` 时校验版本并原子覆盖；写入后自动进行轻量语法检查（`.json`/`.js`/`.mjs`/`.cjs`/`.ts`/`.mts`/`.cts`/`.py`/`.sh`/`.xml`/`.toml`/`.yaml`/`.yml`），出错仅附加 `syntax` 提示而不阻断写盘 |
+| `workspace_edit` | 工具 | `allowWrite` + `permissions` 含 `write`（默认开启） | 按 `version` 执行 `edits[]`（`oldString`, `newString`）精确替换；支持 CRLF 自动回退、8 MiB 单文件上限、保留原文件权限位，并在变更落盘后附带同款轻量语法检查（报错附加 `syntax` 行号提示） |
+| `workspace_run` | 工具 | `allowExecute` + `danger-full-access`（或 `unconfinedExecute: true`）；MCP 需 `--execute` | 以宿主账户权限跑 `script`（Linux Bash / Windows PowerShell）或 `command` + `args`；采集头 4 KB + 尾 12 KB（含 15% / `2,400 B` 余量，总输出 `<= 18,400 B` 不截断）并支持 Windows `gb18030` 自动回退解码；超时（`defaultTimeoutMs` 默认 30 分钟）或 `waitMs: 0` 转后台作业（并发上限 8）；MCP 下 `waitMs` 自动钳制至 `--max-wait-ms` |
 | `workspace_job` | 工具 | 开启 `allowExecute` 或 MCP 开启 `--subagent` | 后台作业 `action: "list" / "read" / "cancel"`（`id`），或沙箱支线 `action: "status" / "cancel" / "discard"`（`laneId`） |
 | `workspace_subagent` | 工具 | `allowExecute` + `allowSubagent`；MCP 需 `--subagent` | `action: "detect" / "spawn" / "list" / "read" / "cancel" / "cleanup"`；支持 Git worktree 或传 `sandbox: true, sandboxNetwork: "none", tests` 跑零凭据 OS 沙箱支线 |
-| `workspace.job` | 事件 | Cortico 宿主（`flush`） | 后台作业结束时唤醒主对话；静默无输出满 `idleAlertMs`（默认 10 分钟）推一次中性提醒（`state: "running", stalled: true`，绝不强杀进程） |
+| `workspace.job` | 事件 | Cortico 宿主（`flush`） | 后台作业结束时唤醒主对话（首行状态与 `~2 KB` 脱敏尾部输出）；静默无输出满 `idleAlertMs`（默认 10 分钟）推一次中性提醒（`state: "running", stalled: true`，绝不强杀进程） |
 | `workspace.subagent` | 事件 | Cortico 宿主（`flush`） | 编码子代理或沙箱支线结束（或静默超时）时唤醒主对话，附带任务 ID、适配器/支线状态与退出码 |
 
 > **MCP 侧差异提示**：MCP stdio 无原生异步推送唤醒；因此 `cortico-wse mcp` 会将 `workspace_run` 同步等待上限钳制为 `--max-wait-ms`（默认 `25000ms`），未完成时返回 `state: "running"` 及结构化 `mcpAsyncHint` / `pollTool` / `pollArgs`，引导模型调用 `workspace_job` / `workspace_subagent` 轮询；此外支持 `notifications/cancelled` 与 `notifications/progress`。
@@ -350,12 +350,14 @@ git -C <skillsDir> revert --no-edit <bad-commit>
 
 - **沙箱边界诚实声明**：Windows 沙箱支线当前通过 Tier B-Win（`wsl-bwrap`，即 `wsl.exe --exec bwrap`）或 Tier A（Podman / Docker）提供强隔离；**原生 Windows AppContainer 隔离留待后续版本**。宿主机无可用强沙箱时默认报错拒启（`WORKSPACE_SANDBOX_UNAVAILABLE`），绝不假装强隔离。
 - **宿主 Shell 与 `.cmd` / `.bat`**：`workspace_run` 的 `script` 模式优先使用 `pwsh.exe`，未找到时回退 Windows PowerShell 5.1（不支持 `&&`，多步请写 `cmd1; if ($?) { cmd2 }`）。`npm`、`npx`、`yarn`、`pnpm` 及 `*.cmd` / `*.bat` 不能直接走 `command` + `args`，请改用 `script` 模式。
+- **Windows GB18030 自动解码**：当 `workspace_run` 输出在 UTF-8 解码下出现 `> 2%` 损坏替换符（`\uFFFD`）且切换 `gb18030` 可显著改善时，自动按 `gb18030` 解码并在回执附加 `encoding: "gb18030"`（正常 UTF-8 输出不加额外字段）。
 - **远端客户端说明**：通过手机端或其他远端入口对话时，所有读写与命令均在**运行本 World / MCP 的宿主电脑**上执行；改关键配置前请留备份。
 
 ### 6.3 常见报错与排障速查
 
 | 报错 / 现象 | 原因与处理 |
 | --- | --- |
+| `syntax` 字段（`workspace_write` / `workspace_edit`） | 写入或编辑 `.json`/`.js`/`.mjs`/`.cjs`/`.ts`/`.mts`/`.cts`/`.py`/`.sh`/`.xml`/`.toml`/`.yaml`/`.yml` 后触发的非阻断语法诊断（格式如 `L14:5 ...`）；文件已落盘，按行号局部修正即可（缺可选解释器时静默跳过） |
 | `WORKSPACE_HARDLINK_DENIED` | 目标文件存在多个硬链接（`nlink > 1`），`workspace-write`、沙箱 `lane-runner` 与 `ApplyGate` 为防跨目录写别名已拦截；请解除硬链接或改用独立副本 |
 | `WORKSPACE_DEPLOYMENT_PATH` | 命中部署/Memory 护栏（`.env`、`config.json`、`memory`、`providers`、`dataDir`、`packageDir`）；将工作文件置于 `root` 内，或仅在确需时于 Cortico 手动启用 `allowDeploymentAccess` 并重启 |
 | `WORKSPACE_SANDBOX_UNAVAILABLE` | 宿主机未探测到可用 Podman / Docker / `bwrap` / `wsl-bwrap`；运行 `cortico-wse sandbox probe` 检查修复指引或配置 `CORTICO_WSE_BWRAP_PATH` |
