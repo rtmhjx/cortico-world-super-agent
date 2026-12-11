@@ -399,7 +399,7 @@ export async function createMcpStdioServer(options = {}) {
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: PKG_META.name, version: PKG_META.version },
           instructions: [
-            `cortico-world-self-evolution MCP server (profile=${resolvedCfg.profile}, maxProfile=${MAX_PROFILE}, mode=${mcpPolicy.requestedMode}, maxWaitMs=${mcpPolicy.maxWaitMs}).`,
+            `${PKG_META.name} MCP server (profile=${resolvedCfg.profile}, maxProfile=${MAX_PROFILE}, mode=${mcpPolicy.requestedMode}, maxWaitMs=${mcpPolicy.maxWaitMs}).`,
             'All file operations enforce root containment, symlink checks, and deployment/.env guardrails.',
             'Sandbox lane patches are never auto-applied via MCP; humans must verify bundleHash and run `cortico-wse lane apply`.',
           ].join(' '),

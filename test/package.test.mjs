@@ -18,7 +18,7 @@ function extractImportSpecifiers(source) {
 
 test('T-pkg: package.json aligns with Cortina spec, has zero third-party deps, and src only imports node:/relative modules', async () => {
   const pkg = JSON.parse(await readFile(join(repoRoot, 'package.json'), 'utf8'));
-  assert.match(pkg.version, /^2\.\d+\.\d+$/);
+  assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
   for (const requiredFile of ['bin', 'src', 'assets', 'skills', 'ENV_PROMPT.md', 'describe.json', 'CHANGELOG.md', 'README.md', 'LICENSE']) {
     assert.ok(pkg.files.includes(requiredFile), `package.json files missing ${requiredFile}`);
   }
@@ -29,7 +29,7 @@ test('T-pkg: package.json aligns with Cortina spec, has zero third-party deps, a
   assert.equal(pkg.cortico.displayName, '超级智能体？');
   assert.equal(pkg.cortico.locales.zh.displayName, '超级智能体？');
   assert.equal(pkg.cortico.locales.en.displayName, 'Super Agent?');
-  assert.equal(pkg.cortico.icon, 'assets/icon.svg');
+  assert.equal(pkg.cortico.icon, 'assets/icon.png');
   assert.equal(pkg.cortico.describe, 'describe.json');
   assert.deepEqual(pkg.cortico.tags, ['apps', 'unsafe']);
   assert.equal(existsSync(join(repoRoot, pkg.cortico.icon)), true);

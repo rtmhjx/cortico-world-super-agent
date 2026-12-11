@@ -75,10 +75,10 @@ function verifyArtifact({ profile, dir, pkg }) {
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
   if (profile === 'unbound') {
-    assert.equal(pkg.name, 'cortico-world-self-evolution-unbound');
+    assert.equal(pkg.name, `${basePkg.name}-unbound`);
     assert.equal(pkg.private, true);
   } else {
-    assert.equal(pkg.name, 'cortico-world-self-evolution');
+    assert.equal(pkg.name, basePkg.name);
     assert.notEqual(pkg.private, true);
   }
 

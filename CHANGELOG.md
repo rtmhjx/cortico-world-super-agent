@@ -1,6 +1,19 @@
 # Changelog
 
-All notable changes to `cortico-world-self-evolution` are documented in this file.
+All notable changes to `cortico-world-super-agent` (successor to `cortico-world-self-evolution`) are documented in this file.
+
+## [3.0.0] - 2026-12-11
+
+### Changed
+- **New npm package identity (`cortico-world-super-agent@3.0.0`)**: Published under the dedicated package name `cortico-world-super-agent` with display name **「超级智能体？」 / Super Agent?**, while preserving the `cortico-wse` CLI binary and `workspace` World ID for smooth upgrades from `cortico-world-self-evolution`.
+- **Bilingual ZH/EN documentation (`README.md`)**: Rewrote `README.md` with complete side-by-side Simplified Chinese and English quick-start, zero-credential OS sandbox lane workflow, selected security highlights, and cross-platform (Linux / Windows / Android companion) real-world examples.
+- **Dynamic MCP server name (`src/mcp/stdio-server.mjs`, `scripts/build-profiles.mjs`)**: Aligned MCP `initialize` instructions and profile build verification with `package.json`'s `name`.
+
+### Included from 2.6.1–2.6.3
+- Non-blocking post-write multi-language syntax gate (`.json`/`.js`/`.mjs`/`.ts`/`.py`/`.sh`/`.xml`/`.toml`/`.yaml`/`.yml`, including multi-document YAML).
+- 15% output slack (`+2400 B`) on default `workspace_run` captures and `~2 KiB` redacted tail previews in `workspace.job` completion events.
+- Automatic Windows `gb18030` decoding fallback on high UTF-8 replacement rates.
+- Full v2.6.1–v2.6.2 security hardening (`allowSkills` realpath/cap/memoization, `N-01`..`N-18`, `SEC-2`, interactive TTY confirmation on `cortico-wse lane apply`).
 
 ## [2.6.3] - 2026-12-11
 

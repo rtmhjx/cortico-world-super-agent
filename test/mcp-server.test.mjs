@@ -111,7 +111,7 @@ describe('MCP stdio server (zero-dependency JSON-RPC 2.0)', () => {
       });
       assert.equal(init.error, undefined);
       assert.equal(init.result.protocolVersion, '2025-03-26');
-      assert.equal(init.result.serverInfo.name, 'cortico-world-self-evolution');
+      assert.equal(init.result.serverInfo.name, 'cortico-world-super-agent');
       assert.ok(init.result.capabilities.tools);
 
       client.notify('notifications/initialized');
