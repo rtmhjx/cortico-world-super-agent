@@ -33,11 +33,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/rtmhjx/cortico-world-self-evolution.git"
+    "url": "git+https://github.com/rtmhjx/cortico-world-super-agent.git"
   },
-  "homepage": "https://github.com/rtmhjx/cortico-world-self-evolution#readme",
+  "homepage": "https://github.com/rtmhjx/cortico-world-super-agent#readme",
   "bugs": {
-    "url": "https://github.com/rtmhjx/cortico-world-self-evolution/issues"
+    "url": "https://github.com/rtmhjx/cortico-world-super-agent/issues"
   },
   "cortico": {
     "kind": "world",
